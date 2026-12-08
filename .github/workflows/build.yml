@@ -1,7 +1,7 @@
 name: Build Android APK
 
 on:
-  workflow_dispatch: # دکمه اجرای دستی
+  workflow_dispatch:
 
 jobs:
   build:
@@ -22,17 +22,14 @@ jobs:
           distribution: 'temurin'
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Dependencies & Setup Capacitor
+      - name: Setup Capacitor and Project
         run: |
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init Mahalle com.mahalle.app --web-dir public
           npx cap add android
 
-          # اضافه کردن دسترسی لوکیشن به مانیفست اندروید
+          # اضافه کردن مجوزهای موقعیت مکانی (GPS)
           sed -i '/<application/i <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' android/app/src/main/AndroidManifest.xml
 
           npx cap sync android
