@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1614">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>محله</title>
+<style>
+  :root{
+    --bg:#0f1614; --card:#18211e; --line:#26332e; --txt:#e6efea;
+    --dim:#8fa39a; --acc:#4ade80; --me:#1f3a2c;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+    display:flex;flex-direction:column;height:100dvh;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  header{
+    display:flex;align-items:center;gap:8px;padding:12px 14px;
+    border-bottom:1px solid var(--line);background:var(--bg);
+    position:sticky;top:0;z-index:5;
+  }
+  header h1{font-size:16px;margin:0;font-weight:600}
+  .pill{
+    font-size:11px;color:var(--dim);border:1px solid var(--line);
+    border-radius:999px;padding:3px 9px;white-space:nowrap;
+  }
+  .pill b{color:var(--acc);font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:#f87171;display:inline-block;margin-inline-end:5px}
+  .dot.on{background:var(--acc)}
+  #log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .m{
+    max-width:85%;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:9px 12px;font-size:14px;line-height:1.65;
+    animation:in .18s ease-out;
+  }
+  @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .m.me{align-self:flex-start;background:var(--me);border-color:#2c5741}
+  .m .who{font-size:11px;color:var(--dim);margin-bottom:3px;display:flex;gap:8px;align-items:center}
+  .m .who .d{color:#6f8a7f}
+  .m .txt{white-space:pre-wrap;word-break:break-word}
+  .sys{align-self:center;font-size:12px;color:var(--dim);text-align:center;padding:4px 0;line-height:1.8}
+  form{
+    display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);
+    background:var(--bg);position:sticky;bottom:0;
+  }
+  textarea{
+    flex:1;resize:none;background:var(--card);color:var(--txt);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+    font:inherit;font-size:14px;max-height:120px;min-height:44px;
+  }
+  textarea:focus{outline:none;border-color:#3a5c4c}
+  button{
+    background:var(--acc);color:#06210f;border:0;border-radius:12px;
+    padding:0 18px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;
+  }
+  button:disabled{opacity:.45;cursor:default}
+  .gate{
+    position:fixed;inset:0;background:var(--bg);z-index:20;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:16px;padding:28px;text-align:center;
+  }
+  .gate h2{font-size:18px;margin:0}
+  .gate p{color:var(--dim);font-size:13px;line-height:1.9;margin:0;max-width:320px}
+  .gate button{padding:13px 26px;height:auto}
+  .spin{
+    width:22px;height:22px;border:2px solid var(--line);border-top-color:var(--acc);
+    border-radius:50%;animation:sp .8s linear infinite;
+  }
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>محله</h1>
+  <span class="pill" id="cnt"><span class="dot"></span>—</span>
+  <span class="pill" id="ttl">۲۴ ساعت</span>
+  <span class="pill" id="bell" title="نوتیفیکیشن" style="cursor:pointer">🔔</span>
+</header>
+
+<div id="log"></div>
+
+<form id="f" class="hidden">
+  <textarea id="t" rows="1" maxlength="500" placeholder="چی توی محله می‌گذرد؟"></textarea>
+  <button id="send" type="submit">بفرست</button>
+</form>
+
+<div class="gate" id="gate">
+  <div class="spin"></div>
+  <h2>در حال پیدا کردن محله‌ات…</h2>
+  <p>موقعیت تو فقط به یک کد درشت تبدیل می‌شود. مختصات دقیق هرگز ذخیره یا ارسال نمی‌شود.</p>
+</div>
+
+<script>
+/* ============================================================
+   محله — بدون سرور اختصاصی، بدون Firebase
+   بک‌اند: ntfy (استریم زنده SSE)  |  میزبانی: هر هاست استاتیک
+   ============================================================ */
+
+const HOSTS = ["https://ntfy.envs.net", "https://ntfy.adminforge.de"];
+const TTL_H = 24;          // عمر پیام روی سرور
+const RATE_MS = 3000;      // فاصله‌ی حداقلی بین دو پیام خودم
+const MAX_LEN = 500;
+const BEAT_MS = 45000;     // ضربان حضور
+const SALT = "mahalle-v1"; // برای ساختن نام تاپیک غیرقابل‌حدس
+
+/* ---------- geohash ---------- */
+const GH="0123456789bcdefghjkmnpqrstuvwxyz";
+function ghEncode(lat,lon,p){
+  let la1=-90,la2=90,lo1=-180,lo2=180,h="",bit=0,ch=0,even=true;
+  while(h.length<p){
+    if(even){const m=(lo1+lo2)/2; if(lon>=m){ch=(ch<<1)|1;lo1=m}else{ch=ch<<1;lo2=m}}
+    else{const m=(la1+la2)/2; if(lat>=m){ch=(ch<<1)|1;la1=m}else{ch=ch<<1;la2=m}}
+    even=!even;
+    if(++bit===5){h+=GH[ch];bit=0;ch=0}
+  }
+  return h;
+}
+function ghCenter(h){
+  let la1=-90,la2=90,lo1=-180,lo2=180,even=true;
+  for(const c of h){
+    const v=GH.indexOf(c);
+    for(let b=4;b>=0;b--){
+      const bit=(v>>b)&1;
+      if(even){const m=(lo1+lo2)/2; if(bit)lo1=m; else lo2=m}
+      else{const m=(la1+la2)/2; if(bit)la1=m; else la2=m}
+      even=!even;
+    }
+  }
+  return [(la1+la2)/2,(lo1+lo2)/2];
+}
+function distM(a,b){
+  const R=6371000, rad=x=>x*Math.PI/180;
+  const dLa=rad(b[0]-a[0]), dLo=rad(b[1]-a[1]);
+  const x=Math.sin(dLa/2)**2 + Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(x));
+}
+function bucket(m){
+  if(m<40) return "همین نزدیک";
+  if(m<90) return "چند قدم آن‌طرف‌تر";
+  if(m<160) return "همین محله";
+  return "نزدیک محله";
+}
+
+/* ---------- هش نام تاپیک ---------- */
+function fnv(s){
+  let h=0x811c9dc5;
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,0x01000193)>>>0 }
+  return h.toString(36).padStart(7,"0");
+}
+
+/* ---------- ابزار ---------- */
+const $=s=>document.querySelector(s);
+const log=$("#log"), gate=$("#gate"), form=$("#f"), ta=$("#t"), btnSend=$("#send");
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v===null?d:v }catch(e){ return d } },
+  set(k,v){ try{ localStorage.setItem(k,v) }catch(e){} }
+};
+
+let cell6="", cell7="", myPos=null, topic="", alias="";
+let seen=new Set(), lastTime=0, beatTimer=null, lastSend=0;
+let beats={}, online=false, notifOn=false, hostIdx=0;
+// اختلاف ساعت گوشی با سرور؛ بدون این، شمارش «آنلاین» با کوچک‌ترین
+// اختلاف ساعت خراب می‌شود (سرور زمان خودش را می‌دهد، ما زمان گوشی را).
+let skew=null;
+
+function addSystem(text){
+  const d=document.createElement("div");
+  d.className="sys"; d.textContent=text; log.appendChild(d);
+  log.scrollTop=log.scrollHeight;
+}
+
+function addMsg(m, mine){
+  const d=document.createElement("div");
+  d.className="m"+(mine?" me":"");
+  const who=document.createElement("div");
+  who.className="who";
+  const n=document.createElement("span"); n.textContent=m.a||"ناشناس";
+  who.appendChild(n);
+  if(m.dist){const s=document.createElement("span");s.className="d";s.textContent="· "+m.dist;who.appendChild(s)}
+  const t=document.createElement("div"); t.className="txt"; t.textContent=m.t;
+  d.appendChild(who); d.appendChild(t);
+  log.appendChild(d);
+  log.scrollTop=log.scrollHeight;
+  if(!mine && notifOn && document.visibilityState==="hidden"){
+    try{ new Notification(m.a||"محله", {body:m.t, icon:"icon-192.png", tag:"mh"}) }catch(e){}
+  }
+}
+
+function setCount(n){ $("#cnt").innerHTML = '<span class="dot on"></span>همین حالا: <b>'+n+'</b>'; }
+function setOffline(){ $("#cnt").innerHTML = '<span class="dot"></span>قطع'; }
+
+/* ---------- نام مستعار ---------- */
+const ANIMALS=["گنجشک","کبوتر","سنجاب","گربه","روباه","خرگوش","لاک‌پشت","جغد","بلبل","پروانه","زنبور","مورچه","قورباغه","سوسمار","آهو","بزغاله","جوجه‌تیغی","خفاش","مرغ‌ماهی","اسب"];
+function makeAlias(){
+  const a=ANIMALS[Math.floor(Math.random()*ANIMALS.length)];
+  return a+" "+Math.floor(10+Math.random()*90);
+}
+
+/* ---------- ارسال: به هر دو سرور هم‌زمان (هر کدام رسید کافی است) ---------- */
+async function post(obj, ttl){
+  const body=JSON.stringify(obj);
+  const results=await Promise.allSettled(HOSTS.map(h=>
+    fetch(h+"/"+topic, {
+      method:"POST",
+      headers:{"Content-Type":"text/plain; charset=utf-8","X-TTL":ttl||(TTL_H+"h")},
+      body
+    }).then(r=>r.ok)
+  ));
+  return results.some(r=>r.status==="fulfilled" && r.value===true);
+}
+
+/* ---------- پردازش پیام دریافتی ---------- */
+function handle(ev){
+  if(!ev || ev.event!=="message") return;
+  if(ev.id && seen.has(ev.id)) return;
+  if(ev.id) seen.add(ev.id);
+  if(ev.time){
+    if(ev.time>lastTime) lastTime=ev.time;
+    if(skew===null) skew=Date.now()-ev.time*1000;
+  }
+
+  let m; try{ m=JSON.parse(ev.message) }catch(e){ return }
+
+  if(m.k==="hi"){                       // ضربان حضور
+    const t = ev.time ? ev.time*1000+(skew||0) : Date.now();
+    if(!beats[m.a] || t>beats[m.a]) beats[m.a]=t;
+    refreshCount();
+    return;
+  }
+  if(!m.t) return;
+  // هر پیام یک شناسه‌ی اپلیکیشنی دارد؛ چون به هر دو سرور POST می‌کنیم،
+  // همان پیام دو بار برمی‌گردد و باید یک‌بار نشان داده شود.
+  if(m.i){
+    if(seen.has("i:"+m.i)) return;
+    seen.add("i:"+m.i);
+  }
+
+  let dist=null;
+  if(m.c && myPos){
+    try{ dist=bucket(distM(myPos, ghCenter(m.c))) }catch(e){}
+  }
+  addMsg({a:m.a, t:m.t, dist}, m.a===alias);
+}
+
+function refreshCount(){
+  const now=Date.now();
+  let n=0;
+  for(const k in beats){ if(now-beats[k] < BEAT_MS*2.5) n++ }
+  setCount(Math.max(n,1));
+}
+
+/* ---------- تاریخچه (از هر دو سرور، ادغام و حذف تکراری) ---------- */
+async function loadHistory(){
+  const all=[];
+  for(const h of HOSTS){
+    try{
+      const r=await fetch(h+"/"+topic+"/json?poll=1&since="+TTL_H+"h", {cache:"no-store"});
+      if(!r.ok) continue;
+      const txt=await r.text();
+      for(const line of txt.split("\n")){
+        if(!line.trim()) continue;
+        try{ all.push(JSON.parse(line)) }catch(e){}
+      }
+    }catch(e){}
+  }
+  all.sort((a,b)=>a.time-b.time);
+  all.forEach(handle);
+  return all.length>0;
+}
+
+/* ---------- استریم زنده: هر دو سرور هم‌زمان ----------
+   چرا هر دو؟ چون کاربرهای ایران ممکن است روی هر کدام بیفتند؛
+   اگر فقط یکی را بخوانیم، دو نفر روی دو سرور مختلف همدیگر را نمی‌بینند. */
+const streams=[];
+
+function openStream(i){
+  const host=HOSTS[i % HOSTS.length];
+  const url=host+"/"+topic+"/sse?since="+(lastTime?lastTime+1:TTL_H+"h");
+  let es;
+  try{ es=new EventSource(url) }catch(e){ return }
+
+  const wd=setTimeout(()=>{
+    try{ es.close() }catch(e){}
+    setTimeout(()=>openStream(i), 6000);
+  }, 10000);
+
+  es.onopen=()=>{
+    clearTimeout(wd);
+    online=true;
+    form.classList.remove("hidden");
+    gate.classList.add("hidden");
+  };
+  es.onmessage=e=>{
+    try{ handle(JSON.parse(e.data)) }catch(err){}
+  };
+  es.onerror=()=>{
+    clearTimeout(wd);
+    try{ es.close() }catch(e){}
+    streams[i]=null;
+    if(!streams.some(Boolean)) setOffline();
+    setTimeout(()=>{ if(!document.hidden) openStream(i) }, 5000);
+  };
+  streams[i]=es;
+}
+
+function connectStreams(){
+  streams.forEach(es=>{ try{ es && es.close() }catch(e){} });
+  streams.length=0;
+  HOSTS.forEach((_,i)=>openStream(i));
+}
+
+/* ---------- ضربان ---------- */
+function startBeat(){
+  const beat=()=>{
+    if(document.hidden) return;
+    post({k:"hi", a:alias}, "3m");
+  };
+  beat();
+  clearInterval(beatTimer);
+  beatTimer=setInterval(beat, BEAT_MS);
+}
+
+/* ---------- ارسال پیام ---------- */
+form.addEventListener("submit", async e=>{
+  e.preventDefault();
+  const text=ta.value.trim().slice(0,MAX_LEN);
+  if(!text) return;
+  const now=Date.now();
+  if(now-lastSend<RATE_MS){ addSystem("کمی صبر کن…"); return }
+  lastSend=now;
+
+  const id=Math.random().toString(36).slice(2,10);
+  seen.add("i:"+id);
+  addMsg({a:alias, t:text, dist:"همین نزدیک"}, true);
+  ta.value=""; ta.style.height="auto";
+  btnSend.disabled=true;
+
+  const ok=await post({a:alias, t:text, c:cell7, i:id});
+  btnSend.disabled=false;
+  if(!ok) addSystem("نرسید — اتصال را بررسی کن.");
+});
+ta.addEventListener("input", ()=>{ ta.style.height="auto"; ta.style.height=Math.min(ta.scrollHeight,120)+"px" });
+ta.addEventListener("keydown", e=>{
+  if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); form.requestSubmit(); }
+});
+
+/* ---------- نوتیفیکیشن ---------- */
+$("#bell").addEventListener("click", async ()=>{
+  if(!("Notification" in window)) return addSystem("مرورگرت نوتیفیکیشن را پشتیبانی نمی‌کند.");
+  const perm=await Notification.requestPermission();
+  if(perm!=="granted") return addSystem("اجازه‌ی نوتیفیکیشن داده نشد.");
+  notifOn=true; LS.set("mh_notif","1");
+  addSystem("نوتیفیکیشن روشن شد — تا وقتی صفحه باز باشد پیام‌های تازه را نشان می‌دهد.");
+});
+
+/* ---------- شروع ---------- */
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+
+function fail(title, text, retry){
+  gate.innerHTML='<h2>'+title+'</h2><p>'+text+'</p>'+
+    (retry?'<button id="again">دوباره تلاش کن</button>':'');
+  const b=$("#again");
+  if(b) b.onclick=()=>location.reload();
+}
+
+async function boot(){
+  if(!navigator.geolocation){
+    return fail("موقعیت‌یابی نداریم","مرورگرت از موقعیت‌یابی پشتیبانی نمی‌کند.");
+  }
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    myPos=[pos.coords.latitude, pos.coords.longitude];
+    cell7=ghEncode(myPos[0], myPos[1], 7);
+    cell6=cell7.slice(0,6);
+    topic="mh-"+fnv(SALT+":"+cell6);
+
+    alias=LS.get("mh_alias_"+topic,"");
+    if(!alias){ alias=makeAlias(); LS.set("mh_alias_"+topic, alias) }
+    notifOn = LS.get("mh_notif","")==="1" && ("Notification" in window) && Notification.permission==="granted";
+
+    log.innerHTML="";
+    addSystem("تو در محله با نام «"+alias+"» هستی. پیام‌ها بعد از "+TTL_H+" ساعت پاک می‌شوند.");
+
+    await loadHistory();
+    connectStreams();
+    startBeat();
+    refreshCount();
+    setInterval(refreshCount, 20000);
+  }, err=>{
+    const msg = err.code===1
+      ? "برای دیدن محله لازم است اجازه‌ی موقعیت بدهی. در تنظیمات مرورگر اجازه را روشن کن و صفحه را دوباره باز کن."
+      : "موقعیت پیدا نشد. بیرون یا نزدیک پنجره امتحان کن.";
+    fail("دسترسی به موقعیت", msg, true);
+  }, { enableHighAccuracy:true, timeout:15000, maximumAge:60000 });
+}
+
+document.addEventListener("visibilitychange", ()=>{
+  if(!document.hidden){
+    if(!streams.some(Boolean)) connectStreams();
+    startBeat();
+  }
+});
+window.addEventListener("online", ()=>{ if(!streams.some(Boolean)) connectStreams() });
+
+boot();
+</script>
+</body>
+</html>
