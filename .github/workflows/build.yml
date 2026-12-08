@@ -22,14 +22,21 @@ jobs:
           distribution: 'temurin'
           java-version: 17
 
-      - name: Setup Capacitor and Project
+      - name: Prepare Web Assets & Setup Capacitor
         run: |
+          # اگر فایل‌ها در روت هستند، آن‌ها را در پوشه www قرار می‌دهد
+          mkdir -p www
+          cp -r index.html manifest.webmanifest sw.js *.png www/ 2>/dev/null || true
+          if [ -d "public" ]; then
+            cp -r public/* www/
+          fi
+
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init Mahalle com.mahalle.app --web-dir public
+          npx cap init Mahalle com.mahalle.app --web-dir www
           npx cap add android
 
-          # اضافه کردن مجوزهای موقعیت مکانی (GPS)
+          # فعال‌سازی دسترسی GPS
           sed -i '/<application/i <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' android/app/src/main/AndroidManifest.xml
 
           npx cap sync android
