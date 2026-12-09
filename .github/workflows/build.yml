@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build APK
 
 on:
   push:
@@ -8,56 +8,48 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Code
+      - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Setup Java JDK
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
-          java-version: '17'
+          distribution: "zulu"
+          java-version: 17
 
-      - name: Initialize Web Directory
+      - name: Init Capacitor and Android
         run: |
           mkdir -p www
-          cp index.html www/
-          cp manifest.webmanifest www/
-          cp sw.js www/
-          cp icon-192.png www/
-          cp icon-512.png www/
-          mkdir -p assets
-          cp icon.png assets/icon-only.png
-          cp icon.png assets/icon-foreground.png
-          cp icon.png assets/icon-background.png
-
-      - name: Setup Capacitor and Generate App Icons
-        run: |
+          cp -r index.html manifest.webmanifest sw.js www/
           npm init -y
-          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
           npx cap init "محله" "ir.mahalle.app" --web-dir www
           npx cap add android
-          npm install -D @capacitor/assets
-          npx capacitor-assets generate --android
 
-      - name: Sync Capacitor Android
+      - name: Generate App Icons
         run: |
-          npx cap sync android
+          if [ -f icon.png ]; then
+            npx capacitor-assets generate --android --assetPath .
+          fi
 
-      - name: Build Debug APK
+      - name: Add Location Permissions to AndroidManifest
+        run: |
+          sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mahalle-app-debug
+          name: app-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
