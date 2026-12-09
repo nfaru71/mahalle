@@ -28,7 +28,7 @@ jobs:
           mkdir -p www
           cp -r index.html manifest.webmanifest sw.js www/
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets
           npx cap init "محله" "ir.mahalle.app" --web-dir www
           npx cap add android
 
@@ -38,9 +38,16 @@ jobs:
             npx capacitor-assets generate --android --assetPath .
           fi
 
-      - name: Add Location Permissions to AndroidManifest
+      - name: Fix Duplicate Kotlin Classes and Add Permissions
         run: |
+          # اضافه کردن مجوزهای موقعیت مکانی
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' android/app/src/main/AndroidManifest.xml
+          
+          # رفع تداخل کلاس‌های تکراری کاتلین در gradle.properties
+          echo "android.enableJetifier=true" >> android/gradle.properties
+          
+          # حل قطعی duplicate class در build.gradle
+          sed -i '/dependencies {/a \    configurations.all { resolutionStrategy { force "org.jetbrains.kotlin:kotlin-stdlib:1.8.22" } }' android/app/build.gradle
 
       - name: Build APK
         run: |
